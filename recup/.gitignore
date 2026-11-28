@@ -1,0 +1,5 @@
+.opencode/
+.claude/
+.agents/
+config.php
+*.log
