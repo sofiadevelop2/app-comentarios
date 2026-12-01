@@ -3,3 +3,5 @@
 .agents/
 config.php
 *.log
+.engram/
+opencode.json

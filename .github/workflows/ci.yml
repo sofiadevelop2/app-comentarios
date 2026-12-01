@@ -1,0 +1,72 @@
+name: CI y Seguridad
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 6 * * 1"   # lunes 06:00 UTC
+permissions:
+  contents: read
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+      - name: Instalar dependencias (solo si existen)
+        if: hashFiles('composer.json') != ''
+        run: composer install --no-interaction --prefer-dist
+      - name: Lint de sintaxis PHP
+        run: |
+          find . -name "*.php" -not -path "./vendor/*" -print0 | xargs -0 -r -n1 php -l
+      - name: Tests (solo si hay suite)
+        if: hashFiles('phpunit.xml', 'phpunit.xml.dist') != ''
+        run: vendor/bin/phpunit
+      - name: Validar composer.json (solo si existe)
+        if: hashFiles('composer.json') != ''
+        run: composer validate --strict
+      - name: Verificar cobertura del spec (SDD)
+        run: |
+          spec=specs/001-publicar-comentarios/requirements.md
+          missing=0
+          for id in $(grep -oE "RN-[0-9]{3}|F-[A-Z]{3}-[0-9]{3}" "$spec" | sort -u); do
+            if ! grep -rq "$id" tests/; then echo "Sin test para $id"; missing=1; fi
+          done
+          exit $missing
+  semgrep:
+    runs-on: ubuntu-latest
+    container:
+      image: semgrep/semgrep
+    steps:
+      - uses: actions/checkout@v4
+      - run: semgrep scan --config auto --error
+  dependencies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+      - name: Auditar dependencias (solo si existen)
+        if: hashFiles('composer.json') != ''
+        run: composer audit
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  dependency-review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: high
